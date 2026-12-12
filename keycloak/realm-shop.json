@@ -1,0 +1,25 @@
+{
+  "realm": "shop",
+  "enabled": true,
+  "sslRequired": "none",
+  "clients": [
+    {
+      "clientId": "shop-client",
+      "enabled": true,
+      "publicClient": true,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": true,
+      "redirectUris": ["http://localhost/*"],
+      "webOrigins": ["http://localhost"]
+    }
+  ],
+  "users": [
+    {
+      "username": "shop-user",
+      "enabled": true,
+      "email": "shop-user@example.com",
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "shop-password", "temporary": false}]
+    }
+  ]
+}

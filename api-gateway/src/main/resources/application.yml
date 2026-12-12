@@ -1,0 +1,44 @@
+server:
+  port: 8080
+spring:
+  application:
+    name: api-gateway
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/shop}
+  cloud:
+    gateway:
+      discovery:
+        locator:
+          enabled: true
+          lower-case-service-id: true
+      routes:
+        - id: product-service
+          uri: ${PRODUCT_SERVICE_URL:lb://product-service}
+          predicates: [ Path=/api/product/** ]
+        - id: inventory-service
+          uri: ${INVENTORY_SERVICE_URL:lb://inventory-service}
+          predicates: [ Path=/api/inventory/** ]
+        - id: payment-service
+          uri: ${PAYMENT_SERVICE_URL:lb://payment-service}
+          predicates: [ Path=/api/payment/** ]
+        - id: order-service
+          uri: ${ORDER_SERVICE_URL:lb://order-service}
+          predicates: [ Path=/api/order/** ]
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
