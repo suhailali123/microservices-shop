@@ -2,12 +2,12 @@ package com.shop.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import com.shop.order.dto.CreateOrderRequest;
 import com.shop.order.dto.InventoryReservationRequest;
 import com.shop.order.dto.OrderResponse;
+import com.shop.order.repository.OutboxEventRepository;
 import com.shop.order.service.OrderFulfillmentClient;
 import com.shop.order.service.PaymentResult;
 import com.shop.order.service.OrderService;
@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -26,7 +25,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 @Testcontainers
-@SpringBootTest
+@SpringBootTest(properties = {"outbox.relay.enabled=false", "eureka.client.enabled=false"})
 class OrderSagaIntegrationTest {
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
@@ -40,11 +39,12 @@ class OrderSagaIntegrationTest {
     }
 
     @Autowired OrderService orders;
+    @Autowired OutboxEventRepository outbox;
     @MockBean OrderFulfillmentClient fulfillment;
-    @MockBean KafkaTemplate<String, Object> kafka;
 
     @Test
     void confirmsOrderWhenPaymentCompletes() {
+        long outboxCount = outbox.count();
         AtomicInteger availableStock = new AtomicInteger(10);
         doAnswer(invocation -> {
             InventoryReservationRequest request = invocation.getArgument(0);
@@ -62,11 +62,12 @@ class OrderSagaIntegrationTest {
         assertThat(availableStock).hasValue(9);
         verify(fulfillment).reserve(any(InventoryReservationRequest.class));
         verify(fulfillment, never()).release(any());
-        verify(kafka).send(eq("notificationTopic"), anyString(), any());
+        assertThat(outbox.count()).isEqualTo(outboxCount + 1);
     }
 
     @Test
     void releasesReservedStockWhenPaymentFails() {
+        long outboxCount = outbox.count();
         AtomicInteger availableStock = new AtomicInteger(10);
         doAnswer(invocation -> {
             InventoryReservationRequest request = invocation.getArgument(0);
@@ -89,7 +90,7 @@ class OrderSagaIntegrationTest {
         assertThat(availableStock).hasValue(10);
         verify(fulfillment).reserve(any(InventoryReservationRequest.class));
         verify(fulfillment).release(any(InventoryReservationRequest.class));
-        verify(kafka, never()).send(eq("notificationTopic"), anyString(), any());
+        assertThat(outbox.count()).isEqualTo(outboxCount);
     }
 
     private static CreateOrderRequest orderRequest(BigDecimal price) {

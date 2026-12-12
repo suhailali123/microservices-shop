@@ -4,11 +4,14 @@ import com.shop.inventory.dto.InventoryRequest;
 import com.shop.inventory.dto.InventoryResponse;
 import com.shop.inventory.model.Inventory;
 import com.shop.inventory.model.Reservation;
+import com.shop.inventory.repository.ProcessedEventRepository;
 import com.shop.inventory.repository.InventoryRepository;
 import com.shop.inventory.repository.ReservationRepository;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,19 +21,25 @@ import org.springframework.web.server.ResponseStatusException;
 public class InventoryService {
     private final InventoryRepository inventory;
     private final ReservationRepository reservations;
+    private final ProcessedEventRepository processedEvents;
 
-    public InventoryService(InventoryRepository inventory, ReservationRepository reservations) {
-        this.inventory = inventory; this.reservations = reservations;
+    public InventoryService(InventoryRepository inventory, ReservationRepository reservations,
+                             ProcessedEventRepository processedEvents) {
+        this.inventory = inventory;
+        this.reservations = reservations;
+        this.processedEvents = processedEvents;
     }
 
     @Transactional(readOnly = true)
-    public List<InventoryResponse> check(List<String> skuCodes) {
-        return skuCodes.stream().map(sku -> inventory.findBySkuCode(sku)
-                .map(item -> new InventoryResponse(sku, item.getQuantity(), item.getQuantity() > 0))
-                .orElse(new InventoryResponse(sku, 0, false))).toList();
+    @Cacheable(value = "inventory", key = "#skuCode")
+    public InventoryResponse checkSku(String skuCode) {
+        return inventory.findBySkuCode(skuCode)
+                .map(item -> new InventoryResponse(skuCode, item.getQuantity(), item.getQuantity() > 0))
+                .orElse(new InventoryResponse(skuCode, 0, false));
     }
 
     @Transactional
+    @CacheEvict(value = "inventory", allEntries = true)
     public void reserve(InventoryRequest request) {
         if (reservations.existsById(request.reservationId())) return;
         Map<String, Integer> requested = aggregate(request);
@@ -50,6 +59,7 @@ public class InventoryService {
     }
 
     @Transactional
+    @CacheEvict(value = "inventory", allEntries = true)
     public void release(InventoryRequest request) {
         Reservation reservation = reservations.findById(request.reservationId()).orElse(null);
         if (reservation == null || reservation.isReleased()) return;
@@ -61,6 +71,13 @@ public class InventoryService {
         reservation.release();
     }
 
+    @Transactional
+    @CacheEvict(value = "inventory", allEntries = true)
+    public void releaseOnce(String eventId, InventoryRequest request) {
+        if (processedEvents.markProcessedIfAbsent(eventId) == 0) return;
+        release(request);
+    }
+
     private static Map<String, Integer> aggregate(InventoryRequest request) {
         Map<String, Integer> quantities = new TreeMap<>();
         request.items().forEach(item -> quantities.merge(item.skuCode(), item.quantity(), Integer::sum));
@@ -68,6 +85,7 @@ public class InventoryService {
     }
 
     @Transactional
+    @CacheEvict(value = "inventory", allEntries = true)
     public Inventory createOrUpdate(String skuCode, int quantity) {
         if (quantity < 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quantity cannot be negative");
         Inventory item = inventory.findBySkuCode(skuCode).orElseGet(() -> new Inventory(skuCode, quantity));

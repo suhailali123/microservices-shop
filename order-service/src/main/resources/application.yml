@@ -3,6 +3,9 @@ server:
 spring:
   application:
     name: order-service
+  threads:
+    virtual:
+      enabled: true
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/order_service}
     username: ${DB_USERNAME:shop}
@@ -24,6 +27,22 @@ eureka:
     service-url:
       defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
 resilience4j:
+  bulkhead:
+    instances:
+      inventory:
+        max-concurrent-calls: 20
+        max-wait-duration: 0
+      payment:
+        max-concurrent-calls: 20
+        max-wait-duration: 0
+  timelimiter:
+    instances:
+      inventory:
+        timeout-duration: 3s
+        cancel-running-future: true
+      payment:
+        timeout-duration: 5s
+        cancel-running-future: true
   circuitbreaker:
     instances:
       inventory:
@@ -42,6 +61,9 @@ resilience4j:
       payment:
         max-attempts: 2
         wait-duration: 200ms
+outbox:
+  relay:
+    delay: ${OUTBOX_RELAY_DELAY:1000}
 management:
   endpoints:
     web:

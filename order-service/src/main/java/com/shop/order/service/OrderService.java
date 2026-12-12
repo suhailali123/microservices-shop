@@ -8,11 +8,13 @@ import com.shop.order.event.OrderPlacedEvent;
 import com.shop.order.event.InventoryCompensationEvent;
 import com.shop.order.model.Order;
 import com.shop.order.model.OrderLineItem;
+import com.shop.order.model.OutboxEvent;
 import com.shop.order.model.OrderStatus;
+import com.shop.order.repository.OutboxEventRepository;
 import com.shop.order.repository.OrderRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
-import java.util.UUID;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -22,13 +24,18 @@ import org.springframework.http.HttpStatus;
 public class OrderService {
     private final OrderRepository orders;
     private final OrderFulfillmentClient fulfillment;
-    private final KafkaTemplate<String, Object> kafka;
+    private final OutboxEventRepository outbox;
+    private final ObjectMapper objectMapper;
 
-    public OrderService(OrderRepository orders, OrderFulfillmentClient fulfillment,
-                        KafkaTemplate<String, Object> kafka) {
-        this.orders = orders; this.fulfillment = fulfillment; this.kafka = kafka;
+    public OrderService(OrderRepository orders, OrderFulfillmentClient fulfillment, OutboxEventRepository outbox,
+                        ObjectMapper objectMapper) {
+        this.orders = orders;
+        this.fulfillment = fulfillment;
+        this.outbox = outbox;
+        this.objectMapper = objectMapper;
     }
 
+    @Transactional(noRollbackFor = ResponseStatusException.class)
     public OrderResponse place(CreateOrderRequest request) {
         BigDecimal total = request.items().stream()
                 .map(item -> item.price().multiply(BigDecimal.valueOf(item.quantity())))
@@ -66,8 +73,9 @@ public class OrderService {
         }
         order.setStatus(OrderStatus.CONFIRMED);
         order = orders.save(order);
-        kafka.send("notificationTopic", order.getOrderNumber().toString(),
-                new OrderPlacedEvent(order.getOrderNumber(), order.getEmail(), order.getTotalAmount(), order.getStatus().name()));
+        addOutboxEvent("Order", order.getOrderNumber().toString(), "OrderPlacedEvent", "notificationTopic",
+                new OrderPlacedEvent(order.getOrderNumber(), order.getEmail(), order.getTotalAmount(),
+                        order.getStatus().name()));
         return response(order);
     }
 
@@ -81,9 +89,19 @@ public class OrderService {
         try {
             fulfillment.release(reservation);
         } catch (RuntimeException compensationFailure) {
-            kafka.send("inventory-compensation", reservation.reservationId(),
-                    new InventoryCompensationEvent(reservation));
+            addOutboxEvent("Order", reservation.reservationId(), "InventoryCompensationEvent",
+                    "inventoryCompensationTopic", new InventoryCompensationEvent(reservation));
             if (paymentFailure != null) compensationFailure.addSuppressed(paymentFailure);
+        }
+    }
+
+    private void addOutboxEvent(String aggregateType, String aggregateId, String eventType, String topic,
+                                Object payload) {
+        try {
+            outbox.save(new OutboxEvent(aggregateType, aggregateId, eventType, topic,
+                    objectMapper.writeValueAsString(payload)));
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not serialize outbox event " + eventType, exception);
         }
     }
 

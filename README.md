@@ -21,14 +21,16 @@ flowchart TD
     IS --> PG[(PostgreSQL :5432)]
     OS --> PG
     PAY --> PG
+    PS & IS --> Redis[(Redis :6379)]
 
     OS -->|1. Reserve Stock| IS
     OS -->|2. Charge Payment + Idempotency Key| PAY
-    OS -.->|3a. Compensation on Failure| Kafka[(Apache Kafka :9092)]
+    OS -->|Order state + Outbox row, same transaction| PG
+    PAY -->|Payment state + Outbox row, same transaction| PG
+    PG -.->|Scheduled Outbox Relay| Kafka[(Apache Kafka :9092)]
     Kafka -.->|Release Stock| IS
-    OS -->|3b. OrderPlacedEvent| Kafka
-    PAY -->|PaymentEvent| Kafka
     Kafka --> NS[Notification Service]
+    IS & NS -->|Deduplicate eventId| PG
 
     GW & PS & IS & OS & PAY & NS -.->|Distributed Traces| Zipkin[Zipkin :9411]
     GW & PS & IS & OS & PAY & NS -.->|Metrics| Prom[Prometheus :9090] --> Graf[Grafana :3000]
@@ -76,6 +78,29 @@ sequenceDiagram
     end
 ```
 
+### Transactional Outbox Architecture
+
+The order and payment services commit business data and serialized outbox rows in the same PostgreSQL transaction. A scheduled relay claims pending rows using `FOR UPDATE SKIP LOCKED`, publishes to Kafka, and marks them published only after broker acknowledgment. Failed sends remain pending for bounded retries, then move to `FAILED`. Notification and inventory consumers record `eventId` in their own `processed_events` table in the same transaction as their local handling, making at-least-once delivery safe.
+
+```mermaid
+flowchart LR
+    App[Order / Payment Service] -->|One DB transaction| DB[(PostgreSQL\nbusiness row + outbox_events)]
+    DB -->|PENDING, ordered by createdAt| Relay[Scheduled relay\nSKIP LOCKED]
+    Relay -->|Kafka ack| Relay
+    Relay -->|PUBLISHED / retry / FAILED| DB
+    Relay --> Kafka[(Kafka)]
+    Kafka --> Consumers[Inventory / Notification]
+    Consumers -->|Atomic dedupe + handling| Dedupe[(processed_events)]
+```
+
+### Redis Cache-Aside
+
+Product catalog/lookups and inventory availability reads use Redis cache-aside with JSON values and a 10-minute TTL. Reads populate cache from MongoDB/PostgreSQL on misses; product writes evict catalog/product entries, while stock mutations evict inventory entries. Cache is an optimization only—the databases remain the source of truth.
+
+### Virtual Threads & Concurrency
+
+All six HTTP-facing services enable Spring Boot virtual-thread support, allowing JDK 21+ to use Loom-backed executors for high concurrency. On JDK 17 the Java-version-conditional fallback supplies a bounded `AsyncTaskExecutor`, so the same reactor remains locally compilable and runnable. The order orchestrator additionally bounds downstream concurrency with Resilience4j bulkheads and applies per-service time limits to protect capacity from slow dependencies.
+
 ---
 
 ## Microservices & Infrastructure Matrix
@@ -97,6 +122,9 @@ sequenceDiagram
 * **Idempotent Payments:** `payment-service` enforces a unique `idempotencyKey` per order (`order-{orderNumber}`), preventing duplicate charges during network retries.
 * **Saga Compensation:** If payment fails or exceeds configured thresholds, `order-service` transitions the order to `CANCELLED` and emits an `InventoryCompensationEvent` to release reserved stock asynchronously.
 * **Fault Tolerance:** Inter-service calls are protected with **Resilience4j** Circuit Breakers and Retries to prevent cascading failures.
+* **Transactional Outbox:** Business writes and outgoing event records share a database commit; a lock-safe relay publishes asynchronously with bounded retries, while consumers deduplicate by event ID.
+* **Distributed Cache-Aside:** Redis accelerates product and inventory reads with ten-minute TTLs and mutation-driven eviction, without replacing persistent storage as the source of truth.
+* **High-Throughput Concurrency:** JDK 21+ runs on virtual threads; JDK 17 retains a bounded executor fallback, with bulkheads and time limits isolating downstream slowness.
 * **Zero-Trust Edge Security:** `api-gateway` validates RS256 JWT tokens issued by **Keycloak** (`realm-shop.json`) before routing traffic downstream.
 * **End-to-End Observability:** Micrometer Tracing propagates `traceId` and `spanId` across HTTP headers and Kafka records into **Zipkin**.
 

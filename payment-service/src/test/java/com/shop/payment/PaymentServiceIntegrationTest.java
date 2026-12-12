@@ -3,16 +3,13 @@ package com.shop.payment;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import static org.mockito.Mockito.*;
 
-import com.shop.payment.event.PaymentEvent;
+import com.shop.payment.repository.OutboxEventRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -21,7 +18,8 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 @Testcontainers
-@SpringBootTest(properties = "payment.failure-threshold=100.00")
+@SpringBootTest(properties = {"payment.failure-threshold=100.00", "outbox.relay.enabled=false",
+        "eureka.client.enabled=false"})
 @AutoConfigureMockMvc
 class PaymentServiceIntegrationTest {
     @Container
@@ -36,10 +34,11 @@ class PaymentServiceIntegrationTest {
     }
 
     @Autowired MockMvc mvc;
-    @MockBean(name = "kafkaTemplate") KafkaTemplate<String, PaymentEvent> kafkaTemplate;
+    @Autowired OutboxEventRepository outbox;
 
     @Test
     void completesPaymentAndReusesIdempotentResult() throws Exception {
+        long outboxCount = outbox.count();
         String request = """
                 {"orderNumber":42,"amount":25.00,"idempotencyKey":"order-42","email":"buyer@example.com"}
                 """;
@@ -47,15 +46,17 @@ class PaymentServiceIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PAYMENT_COMPLETED"));
         mvc.perform(post("/api/payment").contentType(MediaType.APPLICATION_JSON).content(request))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PAYMENT_COMPLETED"));
-        verify(kafkaTemplate, times(1)).send(eq("paymentTopic"), eq("order-42"), any());
+        org.assertj.core.api.Assertions.assertThat(outbox.count()).isEqualTo(outboxCount + 1);
     }
 
     @Test
     void returnsFailureForDeclinedPayment() throws Exception {
+        long outboxCount = outbox.count();
         mvc.perform(post("/api/payment").contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"orderNumber":43,"amount":150.00,"idempotencyKey":"order-43","email":"buyer@example.com"}
                                 """))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PAYMENT_FAILED"));
+        org.assertj.core.api.Assertions.assertThat(outbox.count()).isEqualTo(outboxCount + 1);
     }
 }

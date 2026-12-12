@@ -1,18 +1,23 @@
 package com.shop.notification.service;
 
 import com.shop.notification.event.OrderPlacedEvent;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 @Component
 public class NotificationListener {
-    private static final Logger log = LoggerFactory.getLogger(NotificationListener.class);
+    private final NotificationService notifications;
+
+    public NotificationListener(NotificationService notifications) {
+        this.notifications = notifications;
+    }
 
     @KafkaListener(topics = "notificationTopic", groupId = "notification-service")
-    public void handle(OrderPlacedEvent event) {
-        log.info("Order confirmation email queued: order={}, email={}, amount={}",
-                event.orderNumber(), event.email(), event.amount());
+    public void handle(OrderPlacedEvent event, @Header(name = "eventId", required = false) String eventId) {
+        String deduplicationKey = eventId == null
+                ? "notification:" + event.orderNumber()
+                : eventId;
+        notifications.handle(deduplicationKey, event);
     }
 }

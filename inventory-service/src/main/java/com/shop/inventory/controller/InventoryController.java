@@ -18,7 +18,9 @@ public class InventoryController {
     public InventoryController(InventoryService service) { this.service = service; }
 
     @GetMapping("/check")
-    public List<InventoryResponse> check(@RequestParam List<String> skuCode) { return service.check(skuCode); }
+    public List<InventoryResponse> check(@RequestParam List<String> skuCode) {
+        return skuCode.stream().map(service::checkSku).toList();
+    }
     @PostMapping("/reserve")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void reserve(@Valid @RequestBody InventoryRequest request) { service.reserve(request); }

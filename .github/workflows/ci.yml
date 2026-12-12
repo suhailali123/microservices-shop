@@ -8,7 +8,7 @@ on:
 
 jobs:
   build:
-    name: Maven Compile & Package Verification
+    name: Maven Tests & Verification
     runs-on: ubuntu-latest
 
     steps:
@@ -25,8 +25,5 @@ jobs:
       - name: Validate Docker Compose configuration
         run: docker compose config --quiet
 
-      - name: Compile all 7 microservices and test sources
-        run: mvn -B clean test-compile
-
-      - name: Package artifacts (skipping Docker-dependent integration tests)
-        run: mvn -B package -DskipTests
+      - name: Run unit and Testcontainers integration tests
+        run: mvn -B test

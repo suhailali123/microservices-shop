@@ -3,9 +3,19 @@ server:
 spring:
   application:
     name: product-service
+  threads:
+    virtual:
+      enabled: true
+  cache:
+    type: redis
+    redis:
+      time-to-live: 600000
   data:
     mongodb:
       uri: ${MONGODB_URI:mongodb://localhost:27017/product_service}
+  redis:
+    host: ${REDIS_HOST:localhost}
+    port: ${REDIS_PORT:6379}
 eureka:
   client:
     service-url:

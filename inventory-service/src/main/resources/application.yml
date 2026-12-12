@@ -3,6 +3,16 @@ server:
 spring:
   application:
     name: inventory-service
+  threads:
+    virtual:
+      enabled: true
+  cache:
+    type: redis
+    redis:
+      time-to-live: 600000
+  redis:
+    host: ${REDIS_HOST:localhost}
+    port: ${REDIS_PORT:6379}
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/inventory_service}
     username: ${DB_USERNAME:shop}
