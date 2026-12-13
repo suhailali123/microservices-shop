@@ -1,72 +1,127 @@
-﻿ðŸ›’ Order Management & Inventory Microservices Platform
+# ShopDesk — Event-Driven E-Commerce Microservices Platform
 
+[![CI Build Status](https://github.com)](https://github.com)
+![Java](https://shields.io)
+![Spring Boot](https://shields.io)
+![Spring Cloud](https://shields.io)
+![Angular](https://shields.io)
+![Apache Kafka](https://shields.io)
+![Keycloak](https://shields.io)
 
+A production-grade, distributed **E-Commerce Microservices & Angular Workspace** engineered to solve real-world distributed systems challenges: **preventing inventory overselling**, **eliminating dual-write race conditions via the Transactional Outbox Pattern**, and **executing automatic Saga compensation when downstream payments fail**.
 
+---
 
+## Live Application & Distributed Systems Walkthrough
 
-An enterprise-grade, event-driven Full-Stack E-Commerce Microservices Platform built with Java 17+, Spring Boot 3, Spring Cloud, Apache Kafka, Keycloak, Redis, Docker, and Angular.
-Designed with real-world distributed systems patternsâ€”including the Transactional Outbox Pattern, Saga Choreography & Inventory Compensation, API Gateway Security (OAuth 2.0 / OIDC PKCE), and Distributed Cachingâ€”to prevent overselling, roll back stock automatically on payment failure, and guarantee zero lost events under high concurrency.
+| End-to-End Order Confirmation (Keycloak PKCE + Saga) | Saga Rollback & Automatic Inventory Compensation |
+| :---: | :---: |
+| ![Order Confirmed](docs/images/ui-order-confirmed.jpg) | ![Saga Compensation](docs/images/ui-saga-compensation.jpg) |
 
-ðŸŒŸ Key Highlights for Recruiters & Engineering Teams
+| Multi-Item Checkout & Real-Time Cart | Netflix Eureka Service Discovery (All Services UP) |
+| :---: | :---: |
+| ![Checkout Cart](docs/images/ui-checkout-cart.jpg) | ![Eureka Dashboard](docs/images/eureka-dashboard.jpg) |
 
-â€¢ Production-Grade Distributed Architecture: Six decoupled microservices (Discovery Server, API Gateway, Product, Inventory, Order, Payment, Notification) orchestrated via Spring Cloud Gateway and Netflix Eureka service discovery.
-â€¢ Saga Compensation & Fault Tolerance: Automatically restores reserved inventory when payment fails mid-checkout (Status: CANCELLED â€” Payment failed; inventory compensation was initiated) and degrades gracefully with Resilience4j circuit breakers and timeouts.
-â€¢ Transactional Outbox Pattern + Apache Kafka: Guarantees atomic PostgreSQL writes and reliable asynchronous event publishing via a dedicated OutboxRelayWorker without dual-write race conditions.
-â€¢ Zero-Trust Security (Keycloak OAuth 2.0 / OIDC PKCE): End-to-end JWT authentication and USER / ADMIN role-based access control from the Angular SPA through the API Gateway down to downstream services.
-â€¢ High-Concurrency Performance: Sub-millisecond catalog and stock lookups powered by Redis caching alongside PostgreSQL and MongoDB polyglot persistence.
-â€¢ Automated CI/CD & Observability: GitHub Actions pipeline builds and tests both backend services and the Angular frontend on every push, backed by Zipkin distributed tracing, Prometheus, and Grafana.
+---
 
-ðŸ“¸ Application & Distributed Systems Previews
+## System Architecture
 
+```mermaid
+flowchart LR
+    UI["Angular 19 SPA<br/>(Port 4200)"] -->|OAuth2 / OIDC PKCE JWT| GW["Spring Cloud Gateway<br/>(Port 8080)"]
+    GW <-->|Token Validation| KC["Keycloak IAM"]
+    GW <-->|Service Discovery| EU["Netflix Eureka<br/>(Port 8761)"]
 
-End-to-End Order Confirmation (Keycloak PKCE + Saga)	Saga Rollback & Automatic Inventory Compensation
+    GW --> PS["Product Service<br/>(Port 8081)"]
+    GW --> IS["Inventory Service<br/>(Port 8082)"]
+    GW --> OS["Order Service<br/>(Port 8084)"]
 
+    PS --> MDB[("MongoDB")]
+    PS <--> RED[("Redis Cache")]
+    IS --> PG1[("PostgreSQL<br/>Inventory DB")]
+    IS <--> RED
+    OS --> PG2[("PostgreSQL<br/>Order + Outbox DB")]
 
-Multi-Item Checkout & Real-Time Cart	Netflix Eureka Service Discovery (All Services UP)
+    OS -.->|OutboxRelayWorker| KFK[["Apache Kafka"]]
+    KFK --> PAY["Payment Service<br/>(Port 8083)"]
+    KFK --> NOT["Notification Service<br/>(Port 8085)"]
+    PAY -.->|Compensation Event| KFK
+    KFK -.->|Restore Stock| IS
+```
 
+---
 
-ðŸ—ï¸ System Architecture
+## Saga Orchestration & Transactional Outbox Flow
 
-Show Code
-Download diagram SVG
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Shop User (Angular)
+    participant GW as API Gateway
+    participant Order as Order Service
+    participant Inv as Inventory Service
+    participant Pay as Payment Service
+    participant Kafka as Apache Kafka
 
-ðŸ› ï¸ Tech Stack
+    User->>GW: POST /api/order (Bearer JWT)
+    GW->>Order: Forward Authenticated Request
+    Order->>Inv: Reserve Stock (Atomic Deduction)
+    Inv-->>Order: Stock Reserved
+    Order->>Order: Save Order + Outbox Event (Single ACID Tx)
+    Order->>Pay: Process Payment
+    alt Payment Approved
+        Pay-->>Order: Payment CONFIRMED
+        Order-->>User: 200 OK — Status: CONFIRMED
+        Order->>Kafka: OutboxRelayWorker Publishes OrderConfirmedEvent
+        Kafka->>Inv: Commit Reservation & Evict Cache
+    else Payment Declined / Timeout
+        Pay-->>Order: Payment FAILED
+        Order->>Kafka: Publish Compensation Event
+        Kafka->>Inv: Release Reserved Stock (Idempotent)
+        Order-->>User: Status: CANCELLED (Inventory Compensated)
+    end
+```
 
+---
 
-Layer	Technologies
-Backend
-Java 17+, Spring Boot 3, Spring Cloud (Gateway, Eureka, Config, OpenFeign), Spring Security, Resilience4j
-Frontend
-Angular 19, TypeScript, RxJS, HTML5, CSS3
-Messaging & Streaming
-Apache Kafka, Zookeeper, Transactional Outbox Pattern, Saga Compensation
-Databases & Caching
-PostgreSQL, MongoDB, Redis
-Security
-Keycloak (OAuth 2.0 / OpenID Connect / PKCE / JWT)
-DevOps & Observability
-Docker, Docker Compose, GitHub Actions CI, Zipkin, Micrometer, Prometheus, Grafana
+## Microservices & Infrastructure Topology
 
+| Service / Component | Port | Persistence / Engine | Core Engineering Responsibilities |
+| :--- | :---: | :--- | :--- |
+| **Angular Frontend (`shopdesk`)** | `4200` | Angular 19, TypeScript | PKCE authentication, product catalog, stock management, multi-item checkout cart |
+| **API Gateway** | `8080` | Spring Cloud Gateway | Centralized routing, JWT resource server validation, CORS, Resilience4j circuit breaking |
+| **Discovery Server** | `8761` | Netflix Eureka | Dynamic service registration and client-side load balancing |
+| **Product Service** | `8081` | MongoDB + Redis | High-throughput product catalog CRUD with cache-aside Redis invalidation |
+| **Inventory Service** | `8082` | PostgreSQL + Redis | Atomic stock reservation, idempotent event deduplication (`processed_events`), restocking |
+| **Payment Service** | `8083` | PostgreSQL + Kafka | Payment authorization and failure simulation to trigger Saga rollback |
+| **Order Service** | `8084` | PostgreSQL + Kafka | Order lifecycle state machine, **Transactional Outbox** table, scheduled `OutboxRelayWorker` |
+| **Notification Service** | `8085` | Kafka Consumer | Asynchronous customer order confirmation alerts |
 
-ðŸš€ Quick Start (Local Development)
+---
 
+## Engineering Decisions & Production Patterns
 
-Prerequisites
+1. **Zero Dual-Write Bugs (Transactional Outbox Pattern):** `order-service` persists the order and an `OutboxEvent` row within the **same local ACID transaction**, while `OutboxRelayWorker` guarantees at-least-once delivery to Apache Kafka.
+2. **Idempotent Consumers:** Both `inventory-service` and `notification-service` track processed event IDs in a `processed_events` table so duplicate Kafka redeliveries never double-deduct stock or send duplicate emails.
+3. **Graceful Degradation (Resilience4j):** Configured timeouts, retries, and circuit breakers prevent cascading failures across service boundaries.
+4. **Full-Stack CI Pipeline:** Every push triggers `.github/workflows/ci.yml` to compile, test, and verify all Spring Boot modules and the Angular production bundle.
 
-â€¢ Java 17+ & Maven 3.8+
-â€¢ Node.js 20+ & npm
-â€¢ Docker Desktop
+---
 
-1. Start Core Infrastructure
+## Quick Start (Local Development)
 
-bash
+### Prerequisites
+* **Java 17+** & **Maven 3.8+**
+* **Node.js 20+** & **npm**
+* **Docker Desktop**
+
+### 1. Start Core Infrastructure
+```bash
 docker compose up -d keycloak postgres mongodb redis kafka zookeeper
-Use code with caution.
+```
 
-2. Run Backend Microservices
-
-Start the services in order (each in its own terminal):
-bash
+### 2. Start Backend Microservices (In Order)
+```bash
 # 1. Service Discovery
 cd discovery-server && mvn spring-boot:run
 
@@ -79,21 +134,22 @@ cd inventory-service && mvn spring-boot:run
 cd order-service && mvn spring-boot:run
 cd payment-service && mvn spring-boot:run
 cd notification-service && mvn spring-boot:run
-Use code with caution.
+```
 
-3. Launch the Angular Frontend
-
-bash
+### 3. Launch Angular Workspace
+```bash
 cd frontend
 npm install
 npm start
-Use code with caution.
-Open http://localhost:4200 in your browser, sign in via Keycloak, and place an order!
+```
+Navigate to **`http://localhost:4200`**, sign in with Keycloak (`shop-user`), and test both successful checkouts and payment failure rollbacks.
 
-ðŸ‘¤ Author
+---
 
-Suhail Ali
-Senior Full Stack Engineer | Java, Spring Boot, Angular/React | Microservices & Payments
-ðŸ“ Karachi, Pakistan â€¢ ðŸ“§ suhail.knysys@gmail.com
-ðŸ”— LinkedIn: linkedin.com/in/suhail-ali-bhutto-2655b4414
-ðŸ’» GitHub: github.com/suhailali123
+## Author
+
+**Suhail Ali**  
+Senior Full Stack Engineer | Java, Spring Boot, Angular/React | Microservices & Payments  
+Karachi, Pakistan • suhail.knysys@gmail.com  
+LinkedIn: [linkedin.com/in/suhail-ali-bhutto-2655b4414](https://linkedin.com)  
+GitHub: [github.com/suhailali123](https://github.com/suhailali123)
