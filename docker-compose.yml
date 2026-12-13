@@ -96,11 +96,14 @@ services:
   grafana:
     image: grafana/grafana:11.3.0-ubuntu
     platform: linux/amd64
-    ports: ["3000:3000"]
+    ports: [ "3000:3000" ]
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin
-    volumes: [grafana-data:/var/lib/grafana]
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
 
 volumes:
   postgres-data:

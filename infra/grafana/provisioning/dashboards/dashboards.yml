@@ -1,0 +1,10 @@
+apiVersion: 1
+providers:
+  - name: 'Microservices Shop'
+    orgId: 1
+    folder: 'Microservices'
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 10
+    options:
+      path: /var/lib/grafana/dashboards
