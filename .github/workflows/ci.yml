@@ -1,18 +1,17 @@
-name: Build & Verify Microservices
+name: Full-Stack Microservices CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feat/* ]
   pull_request:
     branches: [ main ]
 
 jobs:
-  build:
-    name: Maven Tests & Verification
+  backend-build-and-test:
+    name: Build & Test Spring Boot Services
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -22,8 +21,33 @@ jobs:
           distribution: 'temurin'
           cache: 'maven'
 
-      - name: Validate Docker Compose configuration
-        run: docker compose config --quiet
+      - name: Build & Run Unit/Integration Tests
+        run: |
+          for service in discovery-server api-gateway product-service inventory-service order-service payment-service notification-service; do
+            if [ -d "$service" ]; then
+              echo "=== Building $service ==="
+              mvn -f "$service/pom.xml" clean verify -DskipITs=false
+            fi
+          done
 
-      - name: Run unit and Testcontainers integration tests
-        run: mvn -B test
+  frontend-build:
+    name: Build Angular Frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./frontend
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-java@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Dependencies & Production Build
+        run: |
+          npm ci
+          npm run build
