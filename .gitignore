@@ -18,3 +18,15 @@ out/
 .DS_Store
 Thumbs.db
 .env
+target/
+node_modules/
+.angular/
+dist/
+.idea/
+*.log
+target/
+node_modules/
+.angular/
+dist/
+.idea/
+*.log

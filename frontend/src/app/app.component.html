@@ -1,0 +1,40 @@
+<div class="app-shell">
+  <aside class="sidebar">
+    <a class="brand" routerLink="/products">
+      <span class="brand-mark">S</span>
+      <span>shop<span class="brand-muted">desk</span></span>
+    </a>
+
+    <div class="nav-caption">WORKSPACE</div>
+    <nav class="main-nav" aria-label="Main navigation">
+      <a routerLink="/products" routerLinkActive="active"><span class="nav-icon">▦</span> Products</a>
+      <a routerLink="/inventory" routerLinkActive="active"><span class="nav-icon">◫</span> Inventory</a>
+      <a routerLink="/orders" routerLinkActive="active"><span class="nav-icon">↗</span> Orders</a>
+    </nav>
+
+    <div class="sidebar-bottom">
+      <div class="connection"><span class="connection-dot"></span> Local services</div>
+      <div class="user-card">
+        <div class="avatar">S</div>
+        <div class="user-details">
+          <strong>{{ auth.email() || (auth.authenticated() ? 'Shop user' : 'Guest session') }}</strong>
+          <span>{{ auth.authenticated() ? 'Authenticated' : 'Sign in to manage shop' }}</span>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main-area">
+    <header class="topbar">
+      <div class="breadcrumb"><span>Shop console</span><span class="breadcrumb-slash">/</span><strong>Workspace</strong></div>
+      @if (auth.authenticated()) {
+        <button class="button button-quiet" type="button" (click)="auth.logout()">Sign out</button>
+      } @else {
+        <button class="button button-primary button-small" type="button" (click)="auth.login()">Sign in with Keycloak</button>
+      }
+    </header>
+    <div class="page-content">
+      <router-outlet />
+    </div>
+  </main>
+</div>

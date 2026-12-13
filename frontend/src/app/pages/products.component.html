@@ -1,0 +1,53 @@
+<section class="page-heading">
+  <div>
+    <div class="eyebrow">CATALOG MANAGEMENT</div>
+    <h1>Products</h1>
+    <p>Manage the items available across your shop.</p>
+  </div>
+  <div class="heading-stat"><strong>{{ products.length }}</strong><span>catalog items</span></div>
+</section>
+
+<div class="content-grid">
+  <section class="panel product-panel">
+    <div class="panel-heading">
+      <div><h2>Product catalog</h2><p>Products currently registered with the shop</p></div>
+      <button class="button button-quiet button-small" type="button" (click)="loadProducts()">Refresh</button>
+    </div>
+    @if (error) { <div class="notice notice-error" role="alert">{{ error }}</div> }
+    @if (success) { <div class="notice notice-success" role="status">{{ success }}</div> }
+    @if (loading) {
+      <div class="empty-state">Loading catalog…</div>
+    } @else if (products.length === 0) {
+      <div class="empty-state"><span class="empty-icon">▦</span><strong>Your catalog is empty</strong><span>Add a product to get started.</span></div>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>PRODUCT</th><th>SKU CODE</th><th>PRICE</th></tr></thead>
+          <tbody>
+            @for (product of products; track product.skuCode) {
+              <tr>
+                <td><div class="product-name">{{ product.name }}</div><div class="product-description">{{ product.description || 'No description' }}</div></td>
+                <td><span class="code-chip">{{ product.skuCode }}</span></td>
+                <td class="price-cell">{{ product.price | currency:'USD':'symbol':'1.2-2' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+
+  <section class="panel form-panel">
+    <div class="panel-heading"><div><h2>Add a product</h2><p>Enter the product details below</p></div></div>
+    <form (ngSubmit)="createProduct()" #productForm="ngForm">
+      <label>SKU code<input name="skuCode" [(ngModel)]="form.skuCode" placeholder="e.g. HEADPHONES-01" required></label>
+      <label>Product name<input name="name" [(ngModel)]="form.name" placeholder="Wireless headphones" required></label>
+      <label>Description<textarea name="description" [(ngModel)]="form.description" placeholder="A short product description" rows="3"></textarea></label>
+      <label>Price (USD)<div class="input-prefix"><span>$</span><input name="price" type="number" min="0.01" step="0.01" [(ngModel)]="form.price" required></div></label>
+      <button class="button button-primary button-wide" type="submit" [disabled]="productForm.invalid || saving">
+        {{ saving ? 'Adding product…' : 'Add product' }} <span aria-hidden="true">→</span>
+      </button>
+      <p class="form-hint">A valid Keycloak session is required to make changes.</p>
+    </form>
+  </section>
+</div>

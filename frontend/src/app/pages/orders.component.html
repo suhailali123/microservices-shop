@@ -1,0 +1,79 @@
+<section class="page-heading">
+  <div>
+    <div class="eyebrow">CHECKOUT & FULFILLMENT</div>
+    <h1>Orders</h1>
+    <p>Build a cart and submit an order through the fulfillment saga.</p>
+  </div>
+  <div class="heading-stat"><strong>{{ cart.length }}</strong><span>cart items</span></div>
+</section>
+
+@if (result) {
+  <section class="order-result" [class.order-cancelled]="result.status === 'CANCELLED'">
+    <div class="result-icon">{{ result.status === 'CONFIRMED' ? '✓' : '!' }}</div>
+    <div class="result-copy">
+      <span class="eyebrow">ORDER #{{ result.orderNumber }}</span>
+      <h2>{{ result.status === 'CONFIRMED' ? 'Order confirmed' : result.status === 'CANCELLED' ? 'Order cancelled' : 'Order received' }}</h2>
+      <p>
+        Status: <strong>{{ result.status }}</strong>
+        @if (result.status === 'CANCELLED') { <span> · Payment failed; inventory compensation was initiated.</span> }
+      </p>
+    </div>
+    <div class="result-total">{{ result.totalAmount | currency:'USD':'symbol':'1.2-2' }}</div>
+  </section>
+}
+
+@if (error) { <div class="notice notice-error page-notice" role="alert">{{ error }}</div> }
+
+<div class="orders-layout">
+  <section class="panel order-products">
+    <div class="panel-heading"><div><h2>Choose products</h2><p>Add products to your checkout cart</p></div><span class="soft-icon">▦</span></div>
+    @if (loading) {
+      <div class="empty-state">Loading catalog…</div>
+    } @else if (products.length === 0) {
+      <div class="empty-state"><strong>No products available</strong><span>Add products in the catalog first.</span></div>
+    } @else {
+      <div class="choose-list">
+        @for (product of products; track product.skuCode) {
+          <div class="choose-row">
+            <div class="product-monogram">{{ product.name.slice(0, 1).toUpperCase() }}</div>
+            <div class="choose-description"><strong>{{ product.name }}</strong><span>{{ product.skuCode }}</span></div>
+            <div class="choose-price">{{ product.price | currency:'USD':'symbol':'1.2-2' }}</div>
+            <input class="quantity-input" type="number" min="1" step="1" [name]="'qty-' + product.skuCode" [(ngModel)]="quantities[product.skuCode]" aria-label="Quantity">
+            <button class="icon-button" type="button" (click)="addToCart(product)" [attr.aria-label]="'Add ' + product.name">＋</button>
+          </div>
+        }
+      </div>
+    }
+  </section>
+
+  <section class="panel cart-panel">
+    <div class="panel-heading"><div><h2>Your order</h2><p>Review items before checkout</p></div><span class="cart-count">{{ cart.length }}</span></div>
+    <label class="email-field">Customer email<input type="email" name="email" [(ngModel)]="email" placeholder="you@example.com" required></label>
+    @if (cart.length === 0) {
+      <div class="empty-state cart-empty"><span class="empty-icon">⌑</span><strong>Your cart is empty</strong><span>Choose a product to start an order.</span></div>
+    } @else {
+      <div class="cart-items">
+        @for (item of cart; track item.skuCode) {
+          <div class="cart-row">
+            <div class="cart-item-name"><strong>{{ item.skuCode }}</strong><span>{{ item.price | currency:'USD':'symbol':'1.2-2' }} each</span></div>
+            <input class="quantity-input cart-quantity" type="number" min="1" step="1" [name]="'cart-' + item.skuCode" [ngModel]="item.quantity" (ngModelChange)="setQuantity(item.skuCode, $event)" aria-label="Cart quantity">
+            <strong class="line-total">{{ (item.price * item.quantity) | currency:'USD':'symbol':'1.2-2' }}</strong>
+            <button class="remove-button" type="button" (click)="removeFromCart(item.skuCode)" [attr.aria-label]="'Remove ' + item.skuCode">×</button>
+          </div>
+        }
+      </div>
+      <div class="cart-total"><span>Total</span><strong>{{ total | currency:'USD':'symbol':'1.2-2' }}</strong></div>
+    }
+    <button class="button button-primary button-wide checkout-button" type="button" (click)="submitOrder()" [disabled]="submitting || !email.trim() || cart.length === 0">
+      {{ submitting ? 'Submitting order…' : 'Place order' }} <span aria-hidden="true">→</span>
+    </button>
+    <p class="form-hint">Orders reserve stock and run payment through the saga workflow.</p>
+  </section>
+</div>
+
+<section class="observability">
+  <div class="observability-copy"><span class="eyebrow">OPERATIONS</span><strong>Follow your services</strong><span>Inspect traces, events, and metrics.</span></div>
+  <a href="http://localhost:9411" target="_blank" rel="noopener noreferrer"><span class="ops-icon zipkin">⌁</span><span><strong>Zipkin</strong><small>Distributed traces</small></span><span class="external">↗</span></a>
+  <a href="http://localhost:8090" target="_blank" rel="noopener noreferrer"><span class="ops-icon kafka">◈</span><span><strong>Kafka UI</strong><small>Topics & events</small></span><span class="external">↗</span></a>
+  <a href="http://localhost:3000" target="_blank" rel="noopener noreferrer"><span class="ops-icon grafana">◉</span><span><strong>Grafana</strong><small>Service metrics</small></span><span class="external">↗</span></a>
+</section>

@@ -1,0 +1,48 @@
+<section class="page-heading">
+  <div>
+    <div class="eyebrow">STOCK CONTROL</div>
+    <h1>Inventory</h1>
+    <p>Check available stock and keep products replenished.</p>
+  </div>
+  <div class="heading-stat"><strong>{{ stock?.availableQuantity ?? '—' }}</strong><span>available units</span></div>
+</section>
+
+<div class="inventory-layout">
+  <section class="panel inventory-panel">
+    <div class="panel-heading"><div><h2>Stock lookup</h2><p>Look up availability by product SKU</p></div><span class="soft-icon">◫</span></div>
+    <form class="inline-form" (ngSubmit)="checkStock()">
+      <label>SKU code<input name="skuCode" [(ngModel)]="skuCode" placeholder="Enter a product SKU" required></label>
+      <button class="button button-primary" type="submit" [disabled]="checking || !skuCode.trim()">
+        {{ checking ? 'Checking…' : 'Check stock' }}
+      </button>
+    </form>
+    @if (stock) {
+      <div class="stock-result">
+        <div class="stock-product">
+          <span class="stock-symbol">▣</span>
+          <div><strong>{{ stock.skuCode }}</strong><span>Current inventory level</span></div>
+        </div>
+        <div class="stock-quantity"><strong>{{ stock.availableQuantity }}</strong><span>units</span></div>
+        <span class="status-pill" [class.status-good]="stock.inStock" [class.status-low]="!stock.inStock">
+          <span class="status-dot"></span>{{ stock.inStock ? 'In stock' : 'Out of stock' }}
+        </span>
+      </div>
+    } @else if (!checking) {
+      <div class="empty-state compact-empty"><span class="empty-icon">⌕</span><strong>Enter a SKU to check stock</strong><span>Availability will appear here.</span></div>
+    }
+  </section>
+
+  <section class="panel inventory-panel">
+    <div class="panel-heading"><div><h2>Restock inventory</h2><p>Add units to a product's available stock</p></div><span class="soft-icon soft-icon-green">＋</span></div>
+    <form class="restock-form" (ngSubmit)="restock()" #restockForm="ngForm">
+      <label>SKU code<input name="restockSku" [(ngModel)]="skuCode" placeholder="e.g. HEADPHONES-01" required></label>
+      <label>Quantity to add<input name="quantity" type="number" [(ngModel)]="restockQuantity" min="0" step="1" required></label>
+      <button class="button button-primary button-wide" type="submit" [disabled]="restockForm.invalid || restocking">
+        {{ restocking ? 'Updating stock…' : 'Update inventory' }} <span aria-hidden="true">→</span>
+      </button>
+    </form>
+    @if (error) { <div class="notice notice-error" role="alert">{{ error }}</div> }
+    @if (success) { <div class="notice notice-success" role="status">{{ success }}</div> }
+    <p class="form-hint inventory-hint">Restock changes require a valid Keycloak session.</p>
+  </section>
+</div>
