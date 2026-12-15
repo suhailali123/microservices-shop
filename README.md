@@ -228,7 +228,7 @@ cd frontend && npm ci && npm run build
 
 The order saga/outbox and payment flows are covered by integration tests running against real PostgreSQL via Testcontainers. GitHub Actions runs backend verification and the frontend build, and Qodana handles code-quality scanning.
 
-The backend CI job pins `DOCKER_API_VERSION=1.40` for Testcontainers to avoid API-version negotiation failures with the hosted Docker daemon. Local runs use the Docker API negotiated by your Docker Desktop installation.
+The backend CI job sets Docker Java's `api.version=1.40` for Testcontainers because the hosted Docker daemon rejects the client's older default API version. Local runs use the Docker API negotiated by your Docker Desktop installation.
 
 ## Design decisions and honest trade-offs
 

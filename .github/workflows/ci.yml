@@ -23,7 +23,7 @@ jobs:
 
       - name: Build & Run Unit/Integration Tests
         env:
-          DOCKER_API_VERSION: '1.40'
+          api.version: '1.40'
         run: |
           for service in discovery-server api-gateway product-service inventory-service order-service payment-service notification-service; do
             if [ -d "$service" ]; then
