@@ -1,155 +1,266 @@
-# ShopDesk — Event-Driven E-Commerce Microservices Platform
+# ShopDesk | Event-Driven E-Commerce Microservices
 
-[![CI Build Status](https://github.com)](https://github.com)
-![Java](https://shields.io)
-![Spring Boot](https://shields.io)
-![Spring Cloud](https://shields.io)
-![Angular](https://shields.io)
-![Apache Kafka](https://shields.io)
-![Keycloak](https://shields.io)
+> A production-style e-commerce platform that **never oversells stock**, **never loses an order event**, and **automatically recovers when a payment fails**. It runs locally with one `docker compose` command.
 
-A production-grade, distributed **E-Commerce Microservices & Angular Workspace** engineered to solve real-world distributed systems challenges: **preventing inventory overselling**, **eliminating dual-write race conditions via the Transactional Outbox Pattern**, and **executing automatic Saga compensation when downstream payments fail**.
+![Java](https://img.shields.io/badge/Java-17-orange) ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3-6DB33F) ![Kafka](https://img.shields.io/badge/Kafka-event--driven-black) ![Angular](https://img.shields.io/badge/Angular-19-DD0031) ![Keycloak](https://img.shields.io/badge/Auth-Keycloak%20OIDC%2FPKCE-blue) ![Observability](https://img.shields.io/badge/Observability-Prometheus%20%7C%20Grafana%20%7C%20Zipkin-purple)
 
----
+## The 30-second summary
 
-## Live Application & Distributed Systems Walkthrough
+ShopDesk is a 7-service system built to solve the problems that break real checkout and payment flows. Each one is solved with a named, industry-standard pattern:
 
-| End-to-End Order Confirmation (Keycloak PKCE + Saga) | Saga Rollback & Automatic Inventory Compensation |
-| :---: | :---: |
-| ![Order Confirmed](docs/images/ui-order-confirmed.jpg) | ![Saga Compensation](docs/images/ui-saga-compensation.jpg) |
+| Real-world problem | How ShopDesk solves it |
+|---|---|
+| Two customers buy the last item at the same time | **Pessimistic row locking** in SKU order (no deadlocks, no overselling) |
+| Database saves the order but Kafka publish fails | **Transactional outbox**: the event is written in the same DB transaction, then relayed to Kafka |
+| Payment is declined after stock was reserved | **Saga compensation**: stock is released directly, with a Kafka-backed retry if that call fails |
+| A client retries a payment request | **Idempotency keys**: the same key returns the stored result; reusing a key with different data is rejected |
+| Kafka delivers an event twice | **Idempotent consumers** backed by `processed_events` tables |
+| Slow product and inventory reads | **Redis cache-aside**, 10 min TTL, evict on write |
+| Securing the API | **Keycloak** authorization-code flow with **PKCE S256**; the gateway validates JWTs as an OAuth2 resource server |
+| "Is it healthy? Where is it slow?" | **Prometheus + Grafana + Zipkin** with a provisioned dashboard |
 
-| Multi-Item Checkout & Real-Time Cart | Netflix Eureka Service Discovery (All Services UP) |
-| :---: | :---: |
-| ![Checkout Cart](docs/images/ui-checkout-cart.jpg) | ![Eureka Dashboard](docs/images/eureka-dashboard.jpg) |
+**Skills demonstrated:** distributed transactions, event-driven design, concurrency control, fault tolerance (Resilience4j), API security, observability, Dockerized infrastructure, integration testing with Testcontainers, CI.
 
----
+## Tech stack
 
-## System Architecture
+| Layer | Technology |
+|---|---|
+| Backend | Java 17, Spring Boot 3.3.5, Spring Cloud (Gateway, Eureka), Spring Security (OAuth2 resource server) |
+| Messaging | Apache Kafka |
+| Data | PostgreSQL (inventory, order, payment, notification), MongoDB (product catalog), Redis (cache) |
+| Resilience | Resilience4j: circuit breaker, bulkhead, retry, timeouts |
+| Identity | Keycloak (OIDC, PKCE) |
+| Frontend | Angular 19 SPA |
+| Observability | Micrometer, Prometheus, Grafana, Zipkin |
+| Quality | JUnit, Testcontainers, GitHub Actions, Qodana |
+| Infra | Docker Compose |
+
+## Screenshots
+
+| Checkout and order confirmation | Saga compensation |
+|---|---|
+| ![Order confirmed](docs/images/ui-order-confirmed.jpg) | ![Saga compensation](docs/images/ui-saga-compensation.jpg) |
+
+| Cart checkout | Eureka service registry |
+|---|---|
+| ![Checkout cart](docs/images/ui-checkout-cart.jpg) | ![Eureka dashboard](docs/images/eureka-dashboard.jpg) |
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    UI["Angular 19 SPA<br/>(Port 4200)"] -->|OAuth2 / OIDC PKCE JWT| GW["Spring Cloud Gateway<br/>(Port 8080)"]
-    GW <-->|Token Validation| KC["Keycloak IAM"]
-    GW <-->|Service Discovery| EU["Netflix Eureka<br/>(Port 8761)"]
-
-    GW --> PS["Product Service<br/>(Port 8081)"]
-    GW --> IS["Inventory Service<br/>(Port 8082)"]
-    GW --> OS["Order Service<br/>(Port 8084)"]
-
-    PS --> MDB[("MongoDB")]
-    PS <--> RED[("Redis Cache")]
-    IS --> PG1[("PostgreSQL<br/>Inventory DB")]
-    IS <--> RED
-    OS --> PG2[("PostgreSQL<br/>Order + Outbox DB")]
-
-    OS -.->|OutboxRelayWorker| KFK[["Apache Kafka"]]
-    KFK --> PAY["Payment Service<br/>(Port 8083)"]
-    KFK --> NOT["Notification Service<br/>(Port 8085)"]
-    PAY -.->|Compensation Event| KFK
-    KFK -.->|Restore Stock| IS
+    Browser["Angular 19 SPA<br/>localhost:4200"] -->|"OIDC / PKCE S256"| KC["Keycloak<br/>localhost:8180"]
+    Browser -->|"Bearer JWT"| GW["API Gateway<br/>localhost:8080"]
+    GW --> EU["Eureka<br/>localhost:8761"]
+    GW --> PROD["Product Service :8081"]
+    GW --> INV["Inventory Service :8082"]
+    GW --> ORD["Order Service :8084"]
+    GW --> PAY["Payment Service :8083"]
+    PROD --> MDB[("MongoDB<br/>product_service")]
+    PROD --> RED[("Redis")]
+    INV --> IPG[("PostgreSQL<br/>inventory_service")]
+    INV --> RED
+    ORD --> OPG[("PostgreSQL<br/>order_service + outbox")]
+    PAY --> PPG[("PostgreSQL<br/>payment_service + outbox")]
+    ORD -->|"reserve / release REST"| INV
+    ORD -->|"charge REST"| PAY
+    ORD -->|"notificationTopic"| KAFKA[["Kafka"]]
+    ORD -->|"inventoryCompensationTopic<br/>if direct release fails"| KAFKA
+    PAY -->|"paymentTopic"| KAFKA
+    KAFKA -->|"OrderPlacedEvent"| NOT["Notification Service :8085"]
+    KAFKA -->|"InventoryCompensationEvent"| INV
+    NOT --> NPG[("PostgreSQL<br/>notification_service")]
 ```
 
----
-
-## Saga Orchestration & Transactional Outbox Flow
+### What happens when a customer places an order
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor User as Shop User (Angular)
-    participant GW as API Gateway
+    actor User
+    participant UI as Angular SPA
+    participant GW as Gateway
     participant Order as Order Service
-    participant Inv as Inventory Service
-    participant Pay as Payment Service
-    participant Kafka as Apache Kafka
+    participant Inventory as Inventory Service
+    participant Payment as Payment Service
+    participant DB as Order PostgreSQL
+    participant Kafka
+    participant Notify as Notification Service
 
-    User->>GW: POST /api/order (Bearer JWT)
-    GW->>Order: Forward Authenticated Request
-    Order->>Inv: Reserve Stock (Atomic Deduction)
-    Inv-->>Order: Stock Reserved
-    Order->>Order: Save Order + Outbox Event (Single ACID Tx)
-    Order->>Pay: Process Payment
-    alt Payment Approved
-        Pay-->>Order: Payment CONFIRMED
-        Order-->>User: 200 OK — Status: CONFIRMED
-        Order->>Kafka: OutboxRelayWorker Publishes OrderConfirmedEvent
-        Kafka->>Inv: Commit Reservation & Evict Cache
-    else Payment Declined / Timeout
-        Pay-->>Order: Payment FAILED
-        Order->>Kafka: Publish Compensation Event
-        Kafka->>Inv: Release Reserved Stock (Idempotent)
-        Order-->>User: Status: CANCELLED (Inventory Compensated)
+    User->>UI: Submit cart
+    UI->>GW: POST /api/order (JWT)
+    GW->>Order: Validate JWT and route
+    Order->>DB: Save initial order
+    Order->>Inventory: POST /api/inventory/reserve
+    Inventory->>Inventory: Lock SKU rows and decrement stock
+    Order->>Payment: POST /api/payment (idempotency key)
+    Payment->>Payment: Persist payment + payment outbox event
+    Payment-->>Order: PAYMENT_COMPLETED or PAYMENT_FAILED
+    alt Payment completed
+        Order->>DB: Save CONFIRMED order + OrderPlacedEvent outbox
+        Order-->>UI: CONFIRMED
+        DB->>Kafka: Outbox relay publishes notificationTopic
+        Kafka->>Notify: OrderPlacedEvent
+        Notify->>Notify: Deduplicate and log confirmation
+    else Payment failed
+        Order->>Inventory: POST /api/inventory/release
+        alt Direct release succeeds
+            Order->>DB: Save CANCELLED order
+        else Direct release fails
+            Order->>DB: Save CANCELLED order + compensation outbox
+            DB->>Kafka: Relay publishes inventoryCompensationTopic
+            Kafka->>Inventory: InventoryCompensationEvent
+            Inventory->>Inventory: Deduplicate and release reservation
+        end
+        Order-->>UI: CANCELLED
     end
 ```
 
----
+## Services
 
-## Microservices & Infrastructure Topology
+| Service | Port | Data store | Role | Resilience / cache |
+|---|---:|---|---|---|
+| API Gateway | 8080 | None | JWT validation, CORS, Eureka routing | n/a |
+| Discovery Server | 8761 | In-memory | Eureka service registry | n/a |
+| Product | 8081 | MongoDB | Catalog CRUD | Redis cache, 10 min TTL, evict on write |
+| Inventory | 8082 | PostgreSQL | Locked stock reservation and release; consumes compensation events | Redis cache, 10 min TTL |
+| Payment | 8083 | PostgreSQL | Idempotent charging, payment outbox, publishes `paymentTopic` | n/a |
+| Order | 8084 | PostgreSQL | Saga orchestration, order outbox, publishes notification and compensation events | Bulkhead (20), timeouts (3s/5s), circuit breaker (50% / 10 calls / 5s open), retry (2x, 200ms) |
+| Notification | 8085 | PostgreSQL | Consumes `OrderPlacedEvent` with deduplication | n/a |
 
-| Service / Component | Port | Persistence / Engine | Core Engineering Responsibilities |
-| :--- | :---: | :--- | :--- |
-| **Angular Frontend (`shopdesk`)** | `4200` | Angular 19, TypeScript | PKCE authentication, product catalog, stock management, multi-item checkout cart |
-| **API Gateway** | `8080` | Spring Cloud Gateway | Centralized routing, JWT resource server validation, CORS, Resilience4j circuit breaking |
-| **Discovery Server** | `8761` | Netflix Eureka | Dynamic service registration and client-side load balancing |
-| **Product Service** | `8081` | MongoDB + Redis | High-throughput product catalog CRUD with cache-aside Redis invalidation |
-| **Inventory Service** | `8082` | PostgreSQL + Redis | Atomic stock reservation, idempotent event deduplication (`processed_events`), restocking |
-| **Payment Service** | `8083` | PostgreSQL + Kafka | Payment authorization and failure simulation to trigger Saga rollback |
-| **Order Service** | `8084` | PostgreSQL + Kafka | Order lifecycle state machine, **Transactional Outbox** table, scheduled `OutboxRelayWorker` |
-| **Notification Service** | `8085` | Kafka Consumer | Asynchronous customer order confirmation alerts |
+## Try it in 5 minutes
 
----
+**Prerequisites:** Docker Desktop, JDK 17, Maven 3.8+, Node.js 20+, a Bash-compatible terminal.
 
-## Engineering Decisions & Production Patterns
+**1. Start infrastructure and monitoring**
 
-1. **Zero Dual-Write Bugs (Transactional Outbox Pattern):** `order-service` persists the order and an `OutboxEvent` row within the **same local ACID transaction**, while `OutboxRelayWorker` guarantees at-least-once delivery to Apache Kafka.
-2. **Idempotent Consumers:** Both `inventory-service` and `notification-service` track processed event IDs in a `processed_events` table so duplicate Kafka redeliveries never double-deduct stock or send duplicate emails.
-3. **Graceful Degradation (Resilience4j):** Configured timeouts, retries, and circuit breakers prevent cascading failures across service boundaries.
-4. **Full-Stack CI Pipeline:** Every push triggers `.github/workflows/ci.yml` to compile, test, and verify all Spring Boot modules and the Angular production bundle.
-
----
-
-## Quick Start (Local Development)
-
-### Prerequisites
-* **Java 17+** & **Maven 3.8+**
-* **Node.js 20+** & **npm**
-* **Docker Desktop**
-
-### 1. Start Core Infrastructure
 ```bash
-docker compose up -d keycloak postgres mongodb redis kafka zookeeper
+docker compose up -d postgres mongodb redis zookeeper kafka kafka-ui keycloak zipkin prometheus grafana
+docker compose ps
 ```
 
-### 2. Start Backend Microservices (In Order)
+The imported Keycloak realm creates the `shop` realm and a demo user: `shop-user` / `shop-password`.
+
+**2. Start the backend** (one terminal each, Eureka first)
+
 ```bash
-# 1. Service Discovery
-cd discovery-server && mvn spring-boot:run
-
-# 2. API Gateway
-cd api-gateway && mvn spring-boot:run
-
-# 3. Domain & Event Microservices
-cd product-service && mvn spring-boot:run
-cd inventory-service && mvn spring-boot:run
-cd order-service && mvn spring-boot:run
-cd payment-service && mvn spring-boot:run
-cd notification-service && mvn spring-boot:run
+mvn -f discovery-server/pom.xml spring-boot:run
+mvn -f api-gateway/pom.xml spring-boot:run
+mvn -f product-service/pom.xml spring-boot:run
+mvn -f inventory-service/pom.xml spring-boot:run
+mvn -f order-service/pom.xml spring-boot:run
+mvn -f payment-service/pom.xml spring-boot:run
+mvn -f notification-service/pom.xml spring-boot:run
 ```
 
-### 3. Launch Angular Workspace
-```bash
-cd frontend
-npm install
-npm start
-```
-Navigate to **`http://localhost:4200`**, sign in with Keycloak (`shop-user`), and test both successful checkouts and payment failure rollbacks.
+**3. Start the UI**
 
----
+```bash
+cd frontend && npm ci && npm start
+```
+
+Open http://localhost:4200, click **Sign in**, and use the demo user.
+
+### Or test the API directly
+
+```bash
+TOKEN=$(curl -fsS -X POST 'http://localhost:8180/realms/shop/protocol/openid-connect/token' \
+  -H 'Content-Type: application/x-www-form-urlencoded' \
+  --data-urlencode 'grant_type=password' \
+  --data-urlencode 'client_id=shop-client' \
+  --data-urlencode 'username=shop-user' \
+  --data-urlencode 'password=shop-password' \
+  | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).access_token))")
+
+# Create and stock a product (there is no seed data)
+curl -fsS -X POST http://localhost:8080/api/product \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"skuCode":"DEMO-1","name":"Demo item","description":"Local smoke-test item","price":50.00}'
+
+curl -i -X POST http://localhost:8080/api/inventory \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"skuCode":"DEMO-1","quantity":5}'
+```
+
+**Happy path:** expect `201 Created` with `status: "CONFIRMED"`.
+
+```bash
+curl -i -X POST http://localhost:8080/api/order \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"email":"buyer@example.com","items":[{"skuCode":"DEMO-1","quantity":1,"price":50.00}]}'
+```
+
+**Failure path (watch the saga compensate):** an order total above `10000` triggers `PAYMENT_FAILED`. Stock is released and the order returns `CANCELLED`.
+
+```bash
+curl -i -X POST http://localhost:8080/api/inventory \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"skuCode":"ROLLBACK-1","quantity":3}'
+
+curl -i -X POST http://localhost:8080/api/order \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"email":"buyer@example.com","items":[{"skuCode":"ROLLBACK-1","quantity":1,"price":10001.00}]}'
+
+curl "http://localhost:8080/api/inventory/check?skuCode=ROLLBACK-1"   # stock is back to 3
+```
+
+## Observability
+
+| Tool | URL | Local login |
+|---|---|---|
+| Grafana (dashboard in the **Microservices** folder) | http://localhost:3000 | `admin` / `admin` |
+| Prometheus | http://localhost:9090 | none |
+| Zipkin (HTTP traces) | http://localhost:9411 | none |
+| Kafka UI | http://localhost:8090 | none |
+| Eureka | http://localhost:8761 | none |
+| Keycloak Admin | http://localhost:8180 | `admin` / `admin` |
+
+- All services expose `/actuator/prometheus`; Prometheus scrapes all seven every 15 seconds.
+- The Grafana dashboard covers JVM heap, threads, circuit-breaker state, bulkhead availability, Kafka consumer lag, and HTTP request rate.
+- Distributed tracing uses Micrometer Tracing with Brave and Zipkin (100% sampling locally).
+
+## Testing and CI
+
+```bash
+mvn verify                      # all backend modules (Testcontainers needs Docker)
+cd frontend && npm ci && npm run build
+```
+
+The order saga/outbox and payment flows are covered by integration tests running against real PostgreSQL via Testcontainers. GitHub Actions runs backend verification and the frontend build, and Qodana handles code-quality scanning.
+
+## Design decisions and honest trade-offs
+
+I built this to learn and demonstrate distributed-systems patterns, so here is what it guarantees and what a production rollout would still need.
+
+**What it guarantees**
+- Stock is never oversold (database row locks plus reservation IDs).
+- Order and payment state change atomically with their outbox events.
+- Event delivery is at-least-once with idempotent consumers, so effects are applied once.
+
+**Known limits, and what I'd do next**
+
+| Area | Today | Production next step |
+|---|---|---|
+| Outbox retries | Stops after 10 attempts and marks `FAILED` | Alerting plus a replay tool |
+| Schema | `ddl-auto: update` | Flyway migrations |
+| Kafka | Single local broker, no DLQ | Replication, TLS/auth, retry topics and DLQ |
+| Tracing | HTTP only; trace context is not propagated through Kafka | Enable Spring Kafka observation |
+| Pricing | Client sends price (demo behavior) | Server-authoritative pricing |
+| Payments | Threshold-based simulation | Real PSP integration and reconciliation |
+| Security | Keycloak `start-dev`, demo credentials, open service ports | Production IdP, TLS, secrets management, network policies |
+| Metrics | Technical metrics only | Business counters (orders/min, failure rate) |
+| Java | Java 17 (no virtual threads) | Move to JDK 21 and enable virtual threads |
+
+## Persistence notes
+
+- Postgres hosts four separate databases (`inventory_service`, `payment_service`, `notification_service`, `order_service`) on one local server.
+- Product data lives in MongoDB; create products through the API before ordering.
+- `docker compose down -v` deletes all local data, so use it only for a clean reset.
 
 ## Author
 
-**Suhail Ali**  
-Senior Full Stack Engineer | Java, Spring Boot, Angular/React | Microservices & Payments  
-Karachi, Pakistan • suhail.knysys@gmail.com  
-LinkedIn: [linkedin.com/in/suhail-ali-bhutto-2655b4414](https://linkedin.com)  
-GitHub: [github.com/suhailali123](https://github.com/suhailali123)
+**Suhail Ali**, Senior Java Engineer | Spring Boot, Microservices, Payments
+
+Karachi, Pakistan • suhail.knysys@gmail.com
+
+[LinkedIn](https://www.linkedin.com/in/suhail-ali-bhutto-2655b4414) • [GitHub](https://github.com/suhailali123)
