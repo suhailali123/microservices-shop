@@ -23,7 +23,7 @@ jobs:
 
       - name: Build & Run Unit/Integration Tests
         env:
-          api.version: '1.40'
+          JAVA_TOOL_OPTIONS: '-Dapi.version=1.40'
         run: |
           for service in discovery-server api-gateway product-service inventory-service order-service payment-service notification-service; do
             if [ -d "$service" ]; then
